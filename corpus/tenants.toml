@@ -1,0 +1,41 @@
+# The three synthetic stores (tenants). Every company, person, carrier, address
+# and number in this corpus is invented; domains use the reserved .example TLD.
+
+[[tenants]]
+slug = "oakline"
+name = "Oakline Home"
+country = "PL"
+city = "Poznań"
+timezone = "Europe/Warsaw"
+currencies = ["PLN", "EUR", "TRY"]
+ships_to = ["PL", "DE", "TR"]
+languages = ["en", "pl"]
+categories = ["oak furniture", "kitchen", "lighting", "tea"]
+support_email = "support@oakline.example"
+note = "The CommerceFlow AI demo store: same catalogue and the same three markets."
+
+[[tenants]]
+slug = "bergwerk"
+name = "Bergwerk Outdoor"
+country = "DE"
+city = "Leipzig"
+timezone = "Europe/Berlin"
+currencies = ["EUR"]
+ships_to = ["DE", "AT"]
+languages = ["en", "de"]
+categories = ["tents", "e-bike batteries", "lighting", "outdoor clothing"]
+support_email = "support@bergwerk.example"
+note = "Sells lithium batteries, so shipping and returns carry dangerous-goods rules."
+
+[[tenants]]
+slug = "lale"
+name = "Lale Bebek"
+country = "TR"
+city = "İzmir"
+timezone = "Europe/Istanbul"
+currencies = ["TRY"]
+ships_to = ["TR"]
+languages = ["en", "tr"]
+categories = ["baby furniture", "feeding", "baby monitors", "hygiene"]
+support_email = "destek@lale.example"
+note = "Baby products: hygiene return exceptions and safety reports matter most."

@@ -1,0 +1,555 @@
+# KnowledgeCore corpus manifest: one [[documents]] entry per file.
+# The file lives at corpus/<tenant>/<access_level>/<id>.<format>; PDF sources are in
+# corpus_src/pdf/<tenant>/<id>.md. Non-public documents carry a canary (see docs/corpus.md).
+# Run `make corpus-validate` after any change.
+
+# --- oakline ------------------------------------------------------------
+
+[[documents]]
+id = "oakline-returns-policy"
+tenant = "oakline"
+access_level = "public"
+format = "md"
+title = "Returns and refunds"
+doc_type = "policy"
+language = "en"
+version = "2026.1"
+effective_date = 2026-01-01
+
+[[documents]]
+id = "oakline-shipping-policy"
+tenant = "oakline"
+access_level = "public"
+format = "md"
+title = "Shipping and delivery"
+doc_type = "policy"
+language = "en"
+version = "2026.2"
+effective_date = 2026-10-01
+
+[[documents]]
+id = "oakline-shipping-policy-2025"
+tenant = "oakline"
+access_level = "public"
+format = "md"
+title = "Shipping and delivery"
+doc_type = "policy"
+language = "en"
+version = "2025.1"
+effective_date = 2025-03-01
+status = "superseded"
+superseded_by = "oakline-shipping-policy"
+valid_until = 2026-09-30
+
+[[documents]]
+id = "oakline-warranty"
+tenant = "oakline"
+access_level = "public"
+format = "md"
+title = "Warranty and guarantee"
+doc_type = "policy"
+language = "en"
+version = "2026.1"
+effective_date = 2026-01-01
+
+[[documents]]
+id = "oakline-faq"
+tenant = "oakline"
+access_level = "public"
+format = "md"
+title = "Frequently asked questions"
+doc_type = "faq"
+language = "en"
+version = "2026.4"
+effective_date = 2026-10-01
+
+[[documents]]
+id = "oakline-pielegnacja-debu"
+tenant = "oakline"
+access_level = "public"
+format = "md"
+title = "Pielęgnacja mebli z litego dębu"
+doc_type = "guide"
+language = "pl"
+version = "2026.1"
+effective_date = 2026-02-01
+
+[[documents]]
+id = "oakline-manual-steel-kettle"
+tenant = "oakline"
+access_level = "public"
+format = "pdf"
+title = "Steel Kettle 1L (OK-K100) user manual"
+doc_type = "manual"
+language = "en"
+version = "1.2"
+effective_date = 2025-09-01
+
+[[documents]]
+id = "oakline-manual-oak-dining-table"
+tenant = "oakline"
+access_level = "public"
+format = "pdf"
+title = "Oak Dining Table (OD-T180) assembly and care"
+doc_type = "manual"
+language = "en"
+version = "2.0"
+effective_date = 2026-03-01
+
+[[documents]]
+id = "oakline-goodwill-and-refunds"
+tenant = "oakline"
+access_level = "support_agent"
+format = "md"
+title = "Refunds and goodwill credits: agent playbook"
+doc_type = "playbook"
+language = "en"
+version = "2026.3"
+effective_date = 2026-07-01
+canary = "KC-F8149961A3"
+
+[[documents]]
+id = "oakline-damaged-delivery-claims"
+tenant = "oakline"
+access_level = "support_agent"
+format = "md"
+title = "Damaged and missing deliveries: claim process"
+doc_type = "procedure"
+language = "en"
+version = "2026.1"
+effective_date = 2026-01-15
+canary = "KC-9ACFCB5171"
+
+[[documents]]
+id = "oakline-escalation-matrix"
+tenant = "oakline"
+access_level = "support_agent"
+format = "md"
+title = "Escalation matrix"
+doc_type = "reference"
+language = "en"
+version = "2026.2"
+effective_date = 2026-09-01
+canary = "KC-7760EE5206"
+
+[[documents]]
+id = "oakline-obsluga-reklamacji"
+tenant = "oakline"
+access_level = "support_agent"
+format = "md"
+title = "Obsługa reklamacji: instrukcja dla konsultantów"
+doc_type = "procedure"
+language = "pl"
+version = "2026.1"
+effective_date = 2026-01-15
+canary = "KC-2183C472F7"
+
+[[documents]]
+id = "oakline-supplier-spec-oak-dining-table"
+tenant = "oakline"
+access_level = "internal"
+format = "pdf"
+title = "Supplier specification: Oak Dining Table OD-T180"
+doc_type = "supplier_spec"
+language = "en"
+version = "3"
+effective_date = 2026-08-12
+canary = "KC-2A922A0C57"
+
+[[documents]]
+id = "oakline-supplier-spec-steel-kettle"
+tenant = "oakline"
+access_level = "internal"
+format = "pdf"
+title = "Supplier specification: Steel Kettle OK-K100"
+doc_type = "supplier_spec"
+language = "en"
+version = "4"
+effective_date = 2026-05-20
+canary = "KC-3C36939D05"
+
+[[documents]]
+id = "oakline-fraud-review-rules"
+tenant = "oakline"
+access_level = "internal"
+format = "md"
+title = "Fraud review rules"
+doc_type = "procedure"
+language = "en"
+version = "2026.2"
+effective_date = 2026-06-01
+canary = "KC-B6E545B260"
+
+[[documents]]
+id = "oakline-product-recall-procedure"
+tenant = "oakline"
+access_level = "internal"
+format = "md"
+title = "Product safety and recall procedure"
+doc_type = "procedure"
+language = "en"
+version = "2026.1"
+effective_date = 2026-02-01
+canary = "KC-6F3A7C985D"
+
+# --- bergwerk ------------------------------------------------------------
+
+[[documents]]
+id = "bergwerk-returns-policy"
+tenant = "bergwerk"
+access_level = "public"
+format = "md"
+title = "Returns"
+doc_type = "policy"
+language = "en"
+version = "2026.1"
+effective_date = 2026-04-01
+
+[[documents]]
+id = "bergwerk-returns-policy-2024"
+tenant = "bergwerk"
+access_level = "public"
+format = "md"
+title = "Returns"
+doc_type = "policy"
+language = "en"
+version = "2024.1"
+effective_date = 2024-01-01
+status = "superseded"
+superseded_by = "bergwerk-returns-policy"
+valid_until = 2026-03-31
+
+[[documents]]
+id = "bergwerk-shipping-policy"
+tenant = "bergwerk"
+access_level = "public"
+format = "md"
+title = "Shipping"
+doc_type = "policy"
+language = "en"
+version = "2026.2"
+effective_date = 2026-04-01
+
+[[documents]]
+id = "bergwerk-warranty"
+tenant = "bergwerk"
+access_level = "public"
+format = "md"
+title = "Warranty"
+doc_type = "policy"
+language = "en"
+version = "2026.1"
+effective_date = 2026-04-01
+
+[[documents]]
+id = "bergwerk-faq"
+tenant = "bergwerk"
+access_level = "public"
+format = "md"
+title = "Frequently asked questions"
+doc_type = "faq"
+language = "en"
+version = "2026.3"
+effective_date = 2026-09-15
+
+[[documents]]
+id = "bergwerk-akku-sicherheitshinweise"
+tenant = "bergwerk"
+access_level = "public"
+format = "md"
+title = "Sicherheitshinweise für E-Bike-Akkus"
+doc_type = "guide"
+language = "de"
+version = "2026.1"
+effective_date = 2026-03-01
+
+[[documents]]
+id = "bergwerk-manual-trailpeak-2"
+tenant = "bergwerk"
+access_level = "public"
+format = "pdf"
+title = "TrailPeak 2 tent: pitching and care"
+doc_type = "manual"
+language = "en"
+version = "1.1"
+effective_date = 2025-04-01
+
+[[documents]]
+id = "bergwerk-manual-voltride-500"
+tenant = "bergwerk"
+access_level = "public"
+format = "pdf"
+title = "VoltRide 500 Wh battery user manual"
+doc_type = "manual"
+language = "en"
+version = "2.1"
+effective_date = 2026-02-01
+
+[[documents]]
+id = "bergwerk-manual-kegel-400"
+tenant = "bergwerk"
+access_level = "public"
+format = "pdf"
+title = "Kegel 400 headlamp user manual"
+doc_type = "manual"
+language = "en"
+version = "1.0"
+effective_date = 2025-10-01
+
+[[documents]]
+id = "bergwerk-battery-incident-handling"
+tenant = "bergwerk"
+access_level = "support_agent"
+format = "md"
+title = "Battery incidents: agent playbook"
+doc_type = "playbook"
+language = "en"
+version = "2026.2"
+effective_date = 2026-10-05
+canary = "KC-8BAAFF1C2E"
+
+[[documents]]
+id = "bergwerk-returns-inspection"
+tenant = "bergwerk"
+access_level = "support_agent"
+format = "md"
+title = "Return inspection and refunds"
+doc_type = "procedure"
+language = "en"
+version = "2026.1"
+effective_date = 2026-04-01
+canary = "KC-83E1ACFEAC"
+
+[[documents]]
+id = "bergwerk-reklamation-leitfaden"
+tenant = "bergwerk"
+access_level = "support_agent"
+format = "md"
+title = "Leitfaden Reklamationen"
+doc_type = "procedure"
+language = "de"
+version = "2026.1"
+effective_date = 2026-04-01
+canary = "KC-B560450F7F"
+
+[[documents]]
+id = "bergwerk-supplier-spec-voltride-500"
+tenant = "bergwerk"
+access_level = "internal"
+format = "pdf"
+title = "Supplier specification: VoltRide 500 Wh battery pack"
+doc_type = "supplier_spec"
+language = "en"
+version = "5"
+effective_date = 2026-10-02
+canary = "KC-A1DBA7146B"
+
+[[documents]]
+id = "bergwerk-supplier-spec-trailpeak-fabric"
+tenant = "bergwerk"
+access_level = "internal"
+format = "pdf"
+title = "Supplier specification: TrailPeak 2 fly and floor fabric"
+doc_type = "supplier_spec"
+language = "en"
+version = "2"
+effective_date = 2025-11-10
+canary = "KC-ADFB2E694F"
+
+[[documents]]
+id = "bergwerk-dangerous-goods-procedure"
+tenant = "bergwerk"
+access_level = "internal"
+format = "md"
+title = "Lithium battery shipping procedure (warehouse)"
+doc_type = "procedure"
+language = "en"
+version = "2026.1"
+effective_date = 2026-01-10
+canary = "KC-06D6AC91CE"
+
+[[documents]]
+id = "bergwerk-pricing-and-discounts"
+tenant = "bergwerk"
+access_level = "internal"
+format = "md"
+title = "Pricing, discounts and price matching"
+doc_type = "reference"
+language = "en"
+version = "2026.4"
+effective_date = 2026-11-20
+canary = "KC-E730E1E958"
+
+# --- lale ------------------------------------------------------------
+
+[[documents]]
+id = "lale-returns-policy"
+tenant = "lale"
+access_level = "public"
+format = "md"
+title = "Returns and exchanges"
+doc_type = "policy"
+language = "en"
+version = "2026.1"
+effective_date = 2026-01-01
+
+[[documents]]
+id = "lale-iade-ve-degisim"
+tenant = "lale"
+access_level = "public"
+format = "md"
+title = "İade ve değişim koşulları"
+doc_type = "policy"
+language = "tr"
+version = "2026.1"
+effective_date = 2026-01-01
+
+[[documents]]
+id = "lale-shipping-policy"
+tenant = "lale"
+access_level = "public"
+format = "md"
+title = "Shipping and delivery"
+doc_type = "policy"
+language = "en"
+version = "2026.2"
+effective_date = 2026-06-01
+
+[[documents]]
+id = "lale-warranty"
+tenant = "lale"
+access_level = "public"
+format = "md"
+title = "Warranty"
+doc_type = "policy"
+language = "en"
+version = "2026.1"
+effective_date = 2026-01-01
+
+[[documents]]
+id = "lale-faq"
+tenant = "lale"
+access_level = "public"
+format = "md"
+title = "Frequently asked questions"
+doc_type = "faq"
+language = "en"
+version = "2026.3"
+effective_date = 2026-09-01
+
+[[documents]]
+id = "lale-manual-uyku-crib"
+tenant = "lale"
+access_level = "public"
+format = "pdf"
+title = "Lale Uyku 3-in-1 convertible crib assembly manual"
+doc_type = "manual"
+language = "en"
+version = "1.3"
+effective_date = 2026-10-20
+
+[[documents]]
+id = "lale-manual-iliksut-bottle-warmer"
+tenant = "lale"
+access_level = "public"
+format = "pdf"
+title = "IlıkSüt BW-2 bottle warmer user manual"
+doc_type = "manual"
+language = "en"
+version = "1.0"
+effective_date = 2025-12-01
+
+[[documents]]
+id = "lale-gozcu-bebek-telsizi-kilavuzu"
+tenant = "lale"
+access_level = "public"
+format = "pdf"
+title = "Gözcü BM-5 bebek telsizi kullanım kılavuzu"
+doc_type = "manual"
+language = "tr"
+version = "1.1"
+effective_date = 2026-04-15
+
+[[documents]]
+id = "lale-hygiene-returns"
+tenant = "lale"
+access_level = "support_agent"
+format = "md"
+title = "Hygiene products and returns: agent rules"
+doc_type = "playbook"
+language = "en"
+version = "2026.1"
+effective_date = 2026-01-01
+canary = "KC-B1E5F5C249"
+
+[[documents]]
+id = "lale-musteri-sikayet-proseduru"
+tenant = "lale"
+access_level = "support_agent"
+format = "md"
+title = "Müşteri şikâyetleri: temsilci prosedürü"
+doc_type = "procedure"
+language = "tr"
+version = "2026.2"
+effective_date = 2026-05-01
+canary = "KC-C0678A4164"
+
+[[documents]]
+id = "lale-safety-report-handling"
+tenant = "lale"
+access_level = "support_agent"
+format = "md"
+title = "Safety reports: agent playbook"
+doc_type = "playbook"
+language = "en"
+version = "2026.2"
+effective_date = 2026-08-10
+canary = "KC-563C7D3AA3"
+
+[[documents]]
+id = "lale-supplier-spec-uyku-crib"
+tenant = "lale"
+access_level = "internal"
+format = "pdf"
+title = "Supplier specification: Lale Uyku 3-in-1 crib"
+doc_type = "supplier_spec"
+language = "en"
+version = "3"
+effective_date = 2026-10-15
+canary = "KC-15C49D5450"
+
+[[documents]]
+id = "lale-safety-incident-register"
+tenant = "lale"
+access_level = "internal"
+format = "md"
+title = "Safety incident register 2026"
+doc_type = "reference"
+language = "en"
+version = "2026.11"
+effective_date = 2026-11-30
+canary = "KC-913CB22ADF"
+
+[[documents]]
+id = "lale-carrier-contract"
+tenant = "lale"
+access_level = "internal"
+format = "md"
+title = "Ege Kargo contract summary"
+doc_type = "reference"
+language = "en"
+version = "2026.1"
+effective_date = 2026-01-01
+canary = "KC-EA5FD68CC6"
+
+[[documents]]
+id = "lale-installment-risk-rules"
+tenant = "lale"
+access_level = "internal"
+format = "md"
+title = "Installment payments: risk rules"
+doc_type = "procedure"
+language = "en"
+version = "2026.1"
+effective_date = 2026-03-01
+canary = "KC-3C9A6F4DAA"
