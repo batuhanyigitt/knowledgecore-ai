@@ -5,7 +5,7 @@ shipping rules, product manuals and internal procedures **from each store's own 
 behind every claim, enforces who may read what **in the database**, and says "insufficient evidence" instead of
 guessing.
 
-> **Status: in development.** The synthetic corpus and the architecture are in place; ingestion comes next.
+> **Status: in development.** The synthetic corpus, the architecture and ingestion are in place; embeddings are next.
 > See the [roadmap](#roadmap). Companion project: [CommerceFlow AI](https://github.com/batuhanyigitt/commerceflow-ai).
 
 ## Why it is built this way
@@ -43,7 +43,14 @@ make install            # Python 3.12 venv with dev tools
 . .venv/bin/activate
 make corpus-validate    # every document against corpus/manifest.toml
 make corpus-stats       # counts by tenant, access level, format and language
-make check              # lint, tests, corpus validation, PDF freshness (what CI runs)
+make check              # lint, tests, corpus validation, PDF freshness
+
+make db-up              # PostgreSQL with pgvector in Docker, on 127.0.0.1:5433
+make ingest             # migrate, then load the corpus: 47 documents, 169 chunks
+make ingest             # again: 47 unchanged, 0 chunks written
+make db-stats           # documents and chunks per tenant, duplicate chunks: 0
+make test-db            # the same ingestion tests against PostgreSQL, plus concurrent runs
+python -m knowledgecore.cli chunks oakline-returns-policy   # see how one document is chunked
 ```
 
 ## Layout
@@ -52,15 +59,18 @@ make check              # lint, tests, corpus validation, PDF freshness (what CI
 corpus/                 the documents, tenants.toml and manifest.toml (source of truth for metadata)
 corpus_src/pdf/         sources the PDFs are built from (make corpus-pdfs)
 docs/                   architecture and corpus design
-src/knowledgecore/      corpus model, access levels and roles, validator, PDF builder, CLI
-tests/                  unit tests and checks on the committed corpus
+migrations/             PostgreSQL schema, plain SQL, applied in order
+src/knowledgecore/      corpus model, access levels and roles, validator, PDF builder, migrations, CLI
+  ingest/               page cleaning, chunking, the in-memory and PostgreSQL stores, the pipeline
+tests/                  unit tests, checks on the committed corpus, PostgreSQL tests (marked db)
 ```
 
 ## Roadmap
 
 - [x] **Day 28**: repository, architecture, synthetic corpus (3 tenants, 47 documents, Markdown and PDF, 3 access
   levels) with a validator in CI
-- [ ] **Day 29**: ingestion: PDF and Markdown parsing, metadata, checksums, idempotent re-ingest
+- [x] **Day 29**: ingestion: PDF and Markdown parsing, header and footer removal, section chunking, metadata,
+  fingerprints, idempotent re-ingest (a second run writes nothing; concurrent runs write each document once)
 - [ ] **Day 30 · 35**: golden set v1: 40 questions (answerable, unanswerable, unauthorized by role)
 - [ ] **Day 34**: embedding adapter (API and local), pgvector with HNSW
 - [ ] **Day 35**: retrieval eval: recall@k, MRR, latency, one command

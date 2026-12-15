@@ -1,13 +1,21 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+import os
+from collections.abc import Callable, Iterator
 from datetime import date
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
+import psycopg
 import pytest
+from psycopg import sql
+from psycopg.conninfo import make_conninfo
 
 from knowledgecore.corpus import canary_for
+from knowledgecore.ingest import MemoryStore, Store
+from knowledgecore.ingest.postgres import PostgresStore
+from knowledgecore.migrate import apply
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -98,3 +106,35 @@ def make_corpus(tmp_path: Path) -> CorpusFactory:
         return root
 
     return make
+
+
+@pytest.fixture
+def pg_conninfo() -> Iterator[str]:
+    """A fresh, migrated schema in the KC_TEST_DATABASE_URL database; dropped afterwards."""
+    url = os.environ.get("KC_TEST_DATABASE_URL")
+    if not url:
+        if os.environ.get("CI"):
+            pytest.fail("KC_TEST_DATABASE_URL is not set in CI, so the PostgreSQL tests would silently skip")
+        pytest.skip("KC_TEST_DATABASE_URL is not set (make test-db)")
+    schema = f"test_{uuid4().hex[:12]}"
+    with psycopg.connect(url, autocommit=True) as conn:
+        if not conn.info.dbname.endswith("_test"):
+            pytest.fail("KC_TEST_DATABASE_URL must point to a database whose name ends in _test")
+        conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
+    conninfo = make_conninfo(url, options=f"-c search_path={schema}")
+    try:
+        apply(conninfo)
+        yield conninfo
+    finally:
+        with psycopg.connect(url, autocommit=True) as conn:
+            conn.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
+
+
+@pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.db)])
+def store(request: pytest.FixtureRequest) -> Iterator[Store]:
+    """The same ingestion tests run against both stores."""
+    if request.param == "memory":
+        yield MemoryStore()
+        return
+    with PostgresStore(request.getfixturevalue("pg_conninfo")) as postgres:
+        yield postgres

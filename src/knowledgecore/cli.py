@@ -1,14 +1,33 @@
-"""Command line: ``python -m knowledgecore.cli corpus validate|stats|build-pdfs``."""
+"""Command line.
+
+    python -m knowledgecore.cli corpus validate|stats|build-pdfs [--check]
+    python -m knowledgecore.cli chunks <doc_id>             how one document is chunked (no database)
+    python -m knowledgecore.cli db migrate|stats            needs KC_DATABASE_URL or --database-url
+    python -m knowledgecore.cli ingest [--tenant T] [--check]
+"""
 
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
+
+import psycopg
 
 from .corpus import ACCESS_ORDER, CorpusError, DocFormat, DocStatus, load_corpus
 from .validate import validate_corpus
+
+DATABASE_ENV = "KC_DATABASE_URL"
+
+
+def _print_table(header: Sequence[str], rows: Sequence[Sequence[str | int]]) -> None:
+    table: list[list[str | int]] = [list(header), *[list(row) for row in rows]]
+    widths = [max(len(str(row[i])) for row in table) for i in range(len(header))]
+    for row in table:
+        print("  ".join(str(cell).ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip())
 
 
 def _validate(args: argparse.Namespace) -> int:
@@ -36,10 +55,7 @@ def _stats(args: argparse.Namespace) -> int:
             [slug, *[levels[level] for level in ACCESS_ORDER], *[formats[f] for f in DocFormat], superseded, len(docs)]
         )
     totals: list[str | int] = ["all", *[sum(int(row[i]) for row in rows) for i in range(1, len(header))]]
-    table: list[list[str | int]] = [list(header), *rows, totals]
-    widths = [max(len(str(row[i])) for row in table) for i in range(len(header))]
-    for row in table:
-        print("  ".join(str(cell).ljust(width) for cell, width in zip(row, widths, strict=True)))
+    _print_table(header, [*rows, totals])
     languages = Counter(doc.language for doc in corpus.documents)
     doc_types = Counter(doc.doc_type for doc in corpus.documents)
     print("languages:", ", ".join(f"{code} {n}" for code, n in languages.most_common()))
@@ -66,9 +82,83 @@ def _build_pdfs(args: argparse.Namespace) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def _chunks(args: argparse.Namespace) -> int:
+    from .ingest import ChunkSettings, chunk_pages, extract_pages
+
+    corpus = load_corpus(args.corpus_dir)
+    try:
+        doc = corpus.get(args.doc_id)
+    except KeyError:
+        print(f"no document {args.doc_id!r} in the manifest", file=sys.stderr)
+        return 1
+    settings = ChunkSettings()
+    pages = extract_pages(corpus, doc)
+    chunks = chunk_pages(doc.id, doc.format, pages, settings)
+    print(f"{doc.id}: {len(pages)} page(s), {len(chunks)} chunk(s), chunker {settings.name}")
+    for chunk in chunks:
+        print(f"\n--- {chunk.id} | {chunk.heading or '(no heading)'} | {len(chunk.text)} chars")
+        print(chunk.text)
+    return 0
+
+
+def _database_url(args: argparse.Namespace) -> str:
+    url = args.database_url or os.environ.get(DATABASE_ENV)
+    if not url:
+        raise SystemExit(f"Set {DATABASE_ENV} or pass --database-url (make db-up starts a local database).")
+    return str(url)
+
+
+def _migrate(args: argparse.Namespace) -> int:
+    from .migrate import apply
+
+    applied = apply(_database_url(args))
+    print(f"applied {', '.join(applied)}" if applied else "OK: no pending migrations")
+    return 0
+
+
+def _db_stats(args: argparse.Namespace) -> int:
+    from .ingest.postgres import PostgresStore
+
+    with PostgresStore(_database_url(args)) as store:
+        stats = store.stats()
+    rows: list[list[str | int]] = [
+        [s.tenant_id, s.documents, s.superseded, s.chunks, s.duplicate_chunks] for s in stats
+    ]
+    totals: list[str | int] = ["all", *[sum(int(row[i]) for row in rows) for i in range(1, 5)]]
+    _print_table(["tenant", "documents", "superseded", "chunks", "duplicate chunks"], [*rows, totals])
+    return 0
+
+
+def _ingest(args: argparse.Namespace) -> int:
+    from .ingest import IngestError, ParseError, ingest_corpus, pending_changes
+    from .ingest.postgres import PostgresStore
+
+    tenants = args.tenant or None
+    with PostgresStore(_database_url(args)) as store:
+        try:
+            if args.check:
+                changes = pending_changes(args.corpus_dir, store, tenants=tenants)
+                for change in changes:
+                    print(change)
+                print(f"{len(changes)} pending change(s)" if changes else "OK: the database matches the corpus")
+                return 1 if changes else 0
+            report = ingest_corpus(args.corpus_dir, store, tenants=tenants, sources=args.sources_dir)
+        except (IngestError, ParseError) as exc:
+            print(exc, file=sys.stderr)
+            return 1
+    print(report.summary())
+    return 0
+
+
+def _add_corpus_dirs(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--corpus-dir", type=Path, default=Path("corpus"))
+    parser.add_argument("--sources-dir", type=Path, default=Path("corpus_src/pdf"))
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="knowledgecore")
     commands = parser.add_subparsers(dest="command", required=True)
+
     corpus = commands.add_parser("corpus", help="the synthetic document set")
     actions = corpus.add_subparsers(dest="action", required=True)
     for name, handler, help_text in (
@@ -77,16 +167,47 @@ def main(argv: list[str] | None = None) -> int:
         ("build-pdfs", _build_pdfs, "build the PDFs from corpus_src/pdf"),
     ):
         action = actions.add_parser(name, help=help_text)
-        action.add_argument("--corpus-dir", type=Path, default=Path("corpus"))
-        action.add_argument("--sources-dir", type=Path, default=Path("corpus_src/pdf"))
+        _add_corpus_dirs(action)
         action.set_defaults(handler=handler)
         if name == "build-pdfs":
             action.add_argument("--check", action="store_true", help="only report PDFs that are out of date")
-    args = parser.parse_args(argv)
+
+    chunks = commands.add_parser("chunks", help="print how one document is chunked")
+    chunks.add_argument("doc_id")
+    _add_corpus_dirs(chunks)
+    chunks.set_defaults(handler=_chunks)
+
+    db = commands.add_parser("db", help="the PostgreSQL database")
+    db_actions = db.add_subparsers(dest="action", required=True)
+    for name, handler, help_text in (
+        ("migrate", _migrate, "apply pending migrations/*.sql"),
+        ("stats", _db_stats, "documents and chunks per tenant, and duplicate chunks"),
+    ):
+        action = db_actions.add_parser(name, help=help_text)
+        action.add_argument("--database-url", help=f"default: ${DATABASE_ENV}")
+        action.set_defaults(handler=handler)
+
+    ingest = commands.add_parser("ingest", help="load the corpus into PostgreSQL; unchanged documents are skipped")
+    _add_corpus_dirs(ingest)
+    ingest.add_argument("--database-url", help=f"default: ${DATABASE_ENV}")
+    ingest.add_argument("--tenant", action="append", help="only this tenant (repeatable)")
+    ingest.add_argument("--check", action="store_true", help="write nothing; fail if ingest would change anything")
+    ingest.set_defaults(handler=_ingest)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
     try:
         return int(args.handler(args))
     except CorpusError as exc:
         print(exc, file=sys.stderr)
+        return 1
+    except psycopg.errors.UndefinedTable as exc:
+        print(f"{exc.diag.message_primary}: run make migrate first", file=sys.stderr)
+        return 1
+    except psycopg.OperationalError as exc:
+        print(f"cannot reach the database ({str(exc).splitlines()[0]}); is it running? make db-up", file=sys.stderr)
         return 1
 
 

@@ -1,9 +1,14 @@
-.PHONY: install test lint check corpus-validate corpus-stats corpus-pdfs corpus-pdfs-check
+.PHONY: install test lint check corpus-validate corpus-stats corpus-pdfs corpus-pdfs-check db-up db-down migrate ingest db-stats test-db
+
+# The local database from docker-compose.yml. Set KC_DATABASE_URL to use another one.
+KC_DATABASE_URL ?= postgresql://knowledgecore:knowledgecore@127.0.0.1:5433/knowledgecore
+KC_TEST_DATABASE_URL ?= postgresql://knowledgecore:knowledgecore@127.0.0.1:5433/knowledgecore_test
+export KC_DATABASE_URL
 
 install:  ## create venv and install the package with dev tools
 	python3.12 -m venv .venv && . .venv/bin/activate && pip install -e ".[dev]"
 
-test:
+test:  ## unit tests; the PostgreSQL ones skip unless KC_TEST_DATABASE_URL is set (make test-db)
 	python -m pytest
 
 lint:
@@ -21,4 +26,23 @@ corpus-pdfs:  ## rebuild the PDFs from corpus_src/pdf (needs the corpus extra)
 corpus-pdfs-check:  ## fail if a PDF no longer matches its source
 	python -m knowledgecore.cli corpus build-pdfs --check
 
-check: lint test corpus-validate corpus-pdfs-check  ## everything CI runs
+db-up:  ## start PostgreSQL with pgvector on 127.0.0.1:5433 and wait until it is ready
+	docker compose up -d --wait db
+
+db-down:  ## stop it; the data volume stays
+	docker compose down
+
+migrate:  ## apply migrations/*.sql
+	python -m knowledgecore.cli db migrate
+
+ingest: migrate  ## load the corpus; a second run writes nothing
+	python -m knowledgecore.cli ingest
+
+db-stats:  ## documents and chunks per tenant, and duplicate chunks
+	python -m knowledgecore.cli db stats
+
+test-db:  ## the PostgreSQL tests on knowledgecore_test; each test uses its own schema
+	docker compose exec -T db createdb -U knowledgecore knowledgecore_test 2>/dev/null || true
+	KC_TEST_DATABASE_URL=$(KC_TEST_DATABASE_URL) python -m pytest -m db
+
+check: lint test corpus-validate corpus-pdfs-check  ## everything CI runs without a database

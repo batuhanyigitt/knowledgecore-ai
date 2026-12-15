@@ -1,0 +1,22 @@
+# Local PostgreSQL with pgvector, for development and the DB tests (make db-up).
+# Synthetic data only. The port is open to this machine alone, and the password is a local default;
+# a deployed database gets its own secret.
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: knowledgecore
+      POSTGRES_PASSWORD: knowledgecore
+      POSTGRES_DB: knowledgecore
+    ports:
+      - "127.0.0.1:5433:5432"  # 5433, so CommerceFlow's database can keep 5432
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U knowledgecore -d knowledgecore"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

@@ -48,7 +48,7 @@ flowchart LR
 | Module | Responsibility | Must NOT | Status |
 |---|---|---|---|
 | `corpus` | Load the manifest, access levels and roles, validate the corpus, build PDFs | read the database | built |
-| `ingest` | Parse, chunk, checksum, upsert documents and chunks | decide access (it copies it from the manifest) | planned |
+| `ingest` | Parse, chunk, checksum, upsert documents and chunks | decide access (it copies it from the manifest) | built |
 | `retrieval` | Vector, full-text and hybrid search, reranking, metadata filters | filter by tenant or role in Python | planned |
 | `answer` | Prompt, structured output, citation validator | call any tool that writes | planned |
 | `api` | Auth, principal from the token, `/ingest`, `/ask` (SSE) | take tenant or role from the request body | planned |
@@ -61,7 +61,7 @@ Filtering by tenant in application code works until one query forgets it. Knowle
 PostgreSQL row-level security, so a forgotten filter returns nothing instead of another store's data.
 
 ```sql
--- sketch; the real migration comes with ingestion
+-- sketch; the policy comes with the access-control migration (Day 43)
 ALTER TABLE chunks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE chunks FORCE ROW LEVEL SECURITY;
 
@@ -78,7 +78,8 @@ USING (
   the failure mode is an empty result, never everything.
 - The application connects as a role that does not own the tables and has no `BYPASSRLS`.
 - `chunks` carries `tenant_id` and `access_rank` copied from its document, so the policy needs no join.
-  Changing a document's access level means re-ingesting it, which the checksum logic does anyway.
+  A composite foreign key with `ON UPDATE CASCADE` keeps the copies equal to the document's values, and
+  ingestion notices a manifest-only change of access level (see [Ingestion](#ingestion)).
 - Retrieval only ever sees rows the policy lets through. One catch: with an approximate (HNSW) vector index,
   PostgreSQL applies the filter after the index scan, so a narrow principal can get fewer than k results.
   pgvector's iterative index scans (0.8 and later) keep scanning until enough rows pass; recall is measured per
@@ -110,13 +111,34 @@ The model returns structured output, never free text:
 
 ## Ingestion
 
-- A document is identified by `(tenant, doc_id)`; its content by the SHA-256 of the file.
-- Re-ingesting an unchanged file does nothing. A changed file replaces its chunks in one transaction, so a
-  reader sees either the old or the new version, never half of each.
-- Metadata on every chunk: tenant, doc id, page (PDFs), access level, language, doc type, version, status.
-- Superseded documents are ingested too and marked `superseded`. Retrieval returns only active versions unless
-  a question asks about an earlier date.
-- PDFs repeat a header and footer on every page; ingestion strips them so they do not dominate every chunk.
+`make ingest` (`python -m knowledgecore.cli ingest`) loads the corpus into PostgreSQL. The code is in
+`src/knowledgecore/ingest/`.
+
+1. **Validate first.** The corpus must pass `corpus validate`; ingestion copies tenant and access level from the
+   manifest, so a misfiled document is refused before anything is written.
+2. **Fingerprint.** A document is identified by `(tenant, doc_id)`. Its fingerprint is the SHA-256 of the file,
+   its manifest entry and the chunker settings. Same fingerprint as stored: skipped without parsing.
+   The manifest entry is in the fingerprint because moving a document from `support_agent` to `internal` can
+   leave the file unchanged, and its chunks must still get the new access rank.
+3. **Clean.** Markdown loses its `# Title` line and the classification line with the canary. A PDF keeps its
+   page numbers and loses its running header and footer: lines in the first or last two lines of every page that
+   differ only in their numbers, plus page numbering, the canary and "store + title" on a one-page PDF.
+4. **Chunk.** Markdown is split at `##`–`######` headings, so a chunk is usually one section and keeps its heading
+   path. Text over 1,200 characters is cut at blank lines, then line ends, then spaces, into pieces of similar
+   size; pieces under 200 characters join a neighbour. PDF pages are cut the same way, without headings. Chunks
+   never cross a page and, in order, give back the page text. Ids are `<doc_id>#p<page>-c<n>`, derived, so
+   the same text and settings always give the same ids (the database checks the format).
+5. **Write.** A new or changed document is upserted and its chunks replaced in one transaction, under an advisory
+   lock per document: concurrent runs take turns, a reader sees old or new chunks and never both, and a second
+   run adds nothing. Documents that left the manifest are deleted with their chunks. Every run is recorded in
+   `ingest_runs`.
+
+- Superseded documents are ingested too and marked `superseded`, on the document and on every chunk.
+  Retrieval returns only active versions unless a question asks about an earlier date.
+- **Canaries stay out of chunk text.** Only the classification line carries one, so it would mark at most one chunk
+  of a Markdown document and the last chunk of each PDF page. The canary stays on the document; leak tests check a
+  returned chunk's tenant and access rank, and the answer and MCP layers can check their output for it.
+- `ingest --check` writes nothing and fails if ingest would change anything; CI runs it after an ingest.
 
 ## Multilingual retrieval
 
@@ -160,15 +182,20 @@ neither system sends anything to a customer.
    CI, while ingestion still has to parse real multi-page PDFs with tables.
 8. **Read-only MCP.** The tools search and fetch; the tenant comes from the server's credential.
 
-## Data model (planned for ingestion)
+## Data model
 
-- `tenants` — slug, name
-- `documents` — `(tenant_id, doc_id)` unique; title, access level and rank, format, language, doc type, version,
-  effective date, status, superseded by, checksum, ingested at
-- `chunks` — id, tenant, doc id, access rank, page, ordinal, text, `tsvector`, embedding, embedding model;
-  row-level security
-- `ingest_runs` — when, documents seen, changed and skipped, chunks written
-- `answers` — principal, question language, status, retrieved and cited chunk ids, latency, tokens, cost
+Migrations are plain SQL in `migrations/`, applied in order by `python -m knowledgecore.cli db migrate`.
+
+- `tenants`: slug, name
+- `documents`: `(tenant_id, doc_id)` unique; title, access level and rank, format, language, doc type, version,
+  effective date, status, superseded by, canary, source path, checksum, fingerprint, chunker, page and chunk
+  counts, ingested at. A non-public document must have a canary and a public one must not.
+- `chunks`: id, tenant, doc id, access rank, status, language, page, ordinal, heading, text, content hash.
+  `(tenant_id, doc_id, access_rank, status)` references the document, so the copies cannot drift.
+  Embedding (Day 34), `tsvector` (Day 37) and row-level security (Day 43) come in later migrations.
+- `ingest_runs`: when, tenants, chunker, documents seen, added, changed, unchanged and removed, chunks written
+  and deleted
+- `answers` (planned): principal, question language, status, retrieved and cited chunk ids, latency, tokens, cost
 
 ## Status
 
@@ -176,7 +203,8 @@ neither system sends anything to a customer.
 |---|---|
 | Synthetic corpus: 3 tenants, 47 documents, Markdown and PDF, 3 access levels | built, validated in CI |
 | Access levels, roles and `readable_levels` | built |
-| Ingestion, embeddings, pgvector | next |
+| Ingestion: parsing, header/footer removal, chunking, idempotent re-ingest | built, tested on PostgreSQL in CI |
+| Embeddings, pgvector | next |
 | Golden set and retrieval evals | planned |
 | Hybrid search, reranker | planned |
 | Grounded answers and validator | planned |

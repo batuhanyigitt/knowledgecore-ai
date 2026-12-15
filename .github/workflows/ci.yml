@@ -4,9 +4,26 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: knowledgecore
+          POSTGRES_PASSWORD: knowledgecore
+          POSTGRES_DB: knowledgecore_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U knowledgecore"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      KC_DATABASE_URL: postgresql://knowledgecore:knowledgecore@localhost:5432/knowledgecore_test
+      KC_TEST_DATABASE_URL: postgresql://knowledgecore:knowledgecore@localhost:5432/knowledgecore_test
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -18,3 +35,7 @@ jobs:
       - run: python -m pytest
       - run: python -m knowledgecore.cli corpus validate
       - run: python -m knowledgecore.cli corpus build-pdfs --check
+      - run: python -m knowledgecore.cli db migrate
+      - run: python -m knowledgecore.cli ingest
+      - name: a second ingest would change nothing
+        run: python -m knowledgecore.cli ingest --check
