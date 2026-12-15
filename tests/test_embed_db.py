@@ -125,4 +125,6 @@ def test_cli_status_shows_vectors_dimensions_and_indexes(
     total = store.conn.execute("SELECT count(*) FROM chunks").fetchone()[0]  # type: ignore[index]
     bge_row = next(line for line in out.splitlines() if line.startswith("bge-m3"))
     assert f"{total}/{total}" in bge_row and "1024" in bge_row and "hnsw" in bge_row
-    assert "pgvector 0.8" in out
+    version = EmbeddingStore(store.conn).pgvector_version()
+    assert version is not None
+    assert f"pgvector {version}" in out.splitlines()
