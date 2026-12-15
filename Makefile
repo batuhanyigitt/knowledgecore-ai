@@ -1,4 +1,4 @@
-.PHONY: install test lint check corpus-validate corpus-stats corpus-pdfs corpus-pdfs-check db-up db-down migrate ingest db-stats test-db golden
+.PHONY: install test lint check corpus-validate corpus-stats corpus-pdfs corpus-pdfs-check db-up db-down migrate ingest db-stats test-db golden embed embed-status
 
 # The local database from docker-compose.yml. Set KC_DATABASE_URL to use another one.
 KC_DATABASE_URL ?= postgresql://knowledgecore:knowledgecore@127.0.0.1:5433/knowledgecore
@@ -37,6 +37,12 @@ migrate:  ## apply migrations/*.sql
 
 ingest: migrate  ## load the corpus; a second run writes nothing
 	python -m knowledgecore.cli ingest
+
+embed: migrate  ## vectors for chunks that have none (local bge-m3 through Ollama: ollama pull bge-m3)
+	python -m knowledgecore.cli embed
+
+embed-status:  ## vectors per embedding profile, their dimensions, the HNSW indexes, the pgvector version
+	python -m knowledgecore.cli embed --status
 
 db-stats:  ## documents and chunks per tenant, and duplicate chunks
 	python -m knowledgecore.cli db stats

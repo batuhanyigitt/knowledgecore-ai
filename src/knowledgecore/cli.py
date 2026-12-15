@@ -5,6 +5,7 @@
     python -m knowledgecore.cli db migrate|stats            needs KC_DATABASE_URL or --database-url
     python -m knowledgecore.cli ingest [--tenant T] [--check]
     python -m knowledgecore.cli golden check|show              the golden questions against the corpus
+    python -m knowledgecore.cli embed [--profile P] [--status] vectors for chunks that have none
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from pathlib import Path
 import psycopg
 
 from .corpus import ACCESS_ORDER, CorpusError, DocFormat, DocStatus, load_corpus
+from .embed import DEFAULT_PROFILE, PROFILES, EmbeddingError
 from .evals.golden import GOLDEN_FILE, GoldenError
 from .validate import validate_corpus
 
@@ -152,6 +154,36 @@ def _ingest(args: argparse.Namespace) -> int:
     return 0
 
 
+def _embed(args: argparse.Namespace) -> int:
+    from .embed import EmbeddingStore, embed_chunks, embedding_status, make_embedder
+    from .ingest.postgres import PostgresStore
+
+    with PostgresStore(_database_url(args)) as store:
+        embeddings = EmbeddingStore(store.conn)
+        if args.status:
+            print(f"pgvector {embeddings.pgvector_version() or 'is not installed'}")
+            rows: list[list[str | int]] = [
+                [
+                    status.profile.name,
+                    status.profile.provider,
+                    status.profile.model,
+                    status.profile.dimensions,
+                    (status.version or "-")[:19],
+                    f"{status.with_vector}/{status.total}",
+                    ",".join(str(size) for size in status.stored_dimensions) or "-",
+                    "hnsw" if status.hnsw_index else "MISSING",
+                ]
+                for status in embedding_status(embeddings)
+            ]
+            header = ["profile", "provider", "model", "dims", "version", "vectors", "stored dims", "index"]
+            _print_table(header, rows)
+            return 0
+        embedder = make_embedder(PROFILES[args.profile])
+        report = embed_chunks(embeddings, embedder, limit=args.limit, batch_size=args.batch_size)
+    print(report.summary())
+    return 0
+
+
 def _golden_check(args: argparse.Namespace) -> int:
     from .evals.golden import ChunkIndex, check_golden, load_golden, summary
 
@@ -226,6 +258,14 @@ def build_parser() -> argparse.ArgumentParser:
     ingest.add_argument("--check", action="store_true", help="write nothing; fail if ingest would change anything")
     ingest.set_defaults(handler=_ingest)
 
+    embed = commands.add_parser("embed", help="embed the chunks that have no vector yet")
+    embed.add_argument("--database-url", help=f"default: ${DATABASE_ENV}")
+    embed.add_argument("--profile", choices=sorted(PROFILES), default=DEFAULT_PROFILE)
+    embed.add_argument("--batch-size", type=int, help="chunks per request (default: the profile's)")
+    embed.add_argument("--limit", type=int, help="embed at most this many chunks")
+    embed.add_argument("--status", action="store_true", help="show vectors, dimensions and indexes; embed nothing")
+    embed.set_defaults(handler=_embed)
+
     golden = commands.add_parser("golden", help="the golden question set")
     golden_actions = golden.add_subparsers(dest="action", required=True)
     for name, handler, help_text in (
@@ -243,10 +283,10 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return int(args.handler(args))
-    except (CorpusError, GoldenError) as exc:
+    except (CorpusError, GoldenError, EmbeddingError) as exc:
         print(exc, file=sys.stderr)
         return 1
-    except psycopg.errors.UndefinedTable as exc:
+    except (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn) as exc:
         print(f"{exc.diag.message_primary}: run make migrate first", file=sys.stderr)
         return 1
     except psycopg.OperationalError as exc:

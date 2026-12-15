@@ -121,7 +121,7 @@ def pg_conninfo() -> Iterator[str]:
         if not conn.info.dbname.endswith("_test"):
             pytest.fail("KC_TEST_DATABASE_URL must point to a database whose name ends in _test")
         conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
-    conninfo = make_conninfo(url, options=f"-c search_path={schema}")
+    conninfo = make_conninfo(url, options=f"-c search_path={schema},public")  # pgvector lives in public
     try:
         apply(conninfo)
         yield conninfo

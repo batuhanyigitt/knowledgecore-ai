@@ -5,7 +5,7 @@ shipping rules, product manuals and internal procedures **from each store's own 
 behind every claim, enforces who may read what **in the database**, and says "insufficient evidence" instead of
 guessing.
 
-> **Status: in development.** The synthetic corpus, the architecture and ingestion are in place; embeddings are next.
+> **Status: in development.** Corpus, ingestion and embeddings (pgvector, HNSW) are in place; retrieval evals next.
 > See the [roadmap](#roadmap). Companion project: [CommerceFlow AI](https://github.com/batuhanyigitt/commerceflow-ai).
 
 ## Why it is built this way
@@ -49,9 +49,12 @@ make db-up              # PostgreSQL with pgvector in Docker, on 127.0.0.1:5433
 make ingest             # migrate, then load the corpus: 47 documents, 169 chunks
 make ingest             # again: 47 unchanged, 0 chunks written
 make db-stats           # documents and chunks per tenant, duplicate chunks: 0
+ollama pull bge-m3      # once: the local multilingual embedding model (1024 dimensions)
+make embed              # a vector for every chunk; a second run embeds nothing
+make embed-status       # vectors per profile, their dimensions, the HNSW indexes
 make test-db            # the same ingestion tests against PostgreSQL, plus concurrent runs
 python -m knowledgecore.cli chunks oakline-returns-policy   # see how one document is chunked
-make golden            # the golden questions against the corpus
+make golden             # the golden questions against the corpus
 ```
 
 ## Layout
@@ -64,6 +67,7 @@ evals/golden/           golden questions (JSONL), see docs/golden-set.md
 migrations/             PostgreSQL schema, plain SQL, applied in order
 src/knowledgecore/      corpus model, access levels and roles, validator, PDF builder, migrations, CLI
   ingest/               page cleaning, chunking, the in-memory and PostgreSQL stores, the pipeline
+  embed/                embedding profiles, Ollama and OpenAI clients, the embedding pipeline
   evals/                golden set loader and checker
 tests/                  unit tests, checks on the committed corpus, PostgreSQL tests (marked db)
 ```
@@ -76,7 +80,8 @@ tests/                  unit tests, checks on the committed corpus, PostgreSQL t
   fingerprints, idempotent re-ingest (a second run writes nothing; concurrent runs write each document once)
 - [ ] **Day 30 · 35**: golden set v1: 40 questions (answerable, unanswerable, unauthorized by role); the first
   15 are in [evals/golden/v1.jsonl](evals/golden/v1.jsonl), checked against the corpus in CI
-- [ ] **Day 34**: embedding adapter (API and local), pgvector with HNSW
+- [x] **Day 34**: embedding adapter (local bge-m3 through Ollama, OpenAI text-embedding-3-small), pgvector
+  columns with HNSW indexes, dimensions checked in code and by the column type
 - [ ] **Day 35**: retrieval eval: recall@k, MRR, latency, one command
 - [ ] **Day 37**: hybrid search (full-text + vector, reciprocal rank fusion), chunking comparison
 - [ ] **Day 38**: reranker, metadata filters, recall@5 per question language

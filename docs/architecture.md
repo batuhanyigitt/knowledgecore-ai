@@ -140,6 +140,29 @@ The model returns structured output, never free text:
   returned chunk's tenant and access rank, and the answer and MCP layers can check their output for it.
 - `ingest --check` writes nothing and fails if ingest would change anything; CI runs it after an ingest.
 
+## Embeddings
+
+`make embed` gives every chunk without a vector one, in batches. Code: `src/knowledgecore/embed/`.
+
+| Profile | Provider | Model | Dimensions | Use |
+|---|---|---|---|---|
+| `bge-m3` (default) | Ollama, on the Mac | BAAI bge-m3, multilingual | 1024 | development, free, offline |
+| `openai-3-small` | OpenAI API | text-embedding-3-small | 1536 | comparison; 0.02 USD per million tokens |
+
+- **Columns on `chunks`, not a side table.** The row-level security policy and a filtered HNSW scan then work
+  on one table, and pgvector's iterative index scans (0.8 and later) can keep scanning until enough rows pass
+  the policy. A second model is a second column and a second index.
+- **The input is title, section path and text.** A chunk that is a bare table row still says which document
+  and section it belongs to.
+- **Dimensions are checked twice:** the client refuses a response with the wrong number of vectors,
+  dimensions or a non-finite value, and the typed `vector(N)` column refuses anything else.
+- **Only what changed is embedded.** Ingest replaces a changed document's chunks with rows that have no vector;
+  the next run embeds just those. If the model version (Ollama digest), dimensions or input format differ
+  from what `embedding_models` records, the profile's vectors are cleared and rebuilt, because vectors from
+  two models must not share an index.
+- One run per profile at a time (advisory lock). Ollama is called with `truncate: false`, so a too-long input
+  fails instead of being shortened silently. API keys come from the environment and never appear in errors.
+
 ## Multilingual retrieval
 
 Most documents are in English; some are in Polish, German or Turkish, and questions come in all four languages.
@@ -192,7 +215,10 @@ Migrations are plain SQL in `migrations/`, applied in order by `python -m knowle
   counts, ingested at. A non-public document must have a canary and a public one must not.
 - `chunks`: id, tenant, doc id, access rank, status, language, page, ordinal, heading, text, content hash.
   `(tenant_id, doc_id, access_rank, status)` references the document, so the copies cannot drift.
-  Embedding (Day 34), `tsvector` (Day 37) and row-level security (Day 43) come in later migrations.
+  One vector column per embedding profile (`embedding_bge_m3`, `embedding_openai_3_small`), each with an HNSW
+  index; `tsvector` (Day 37) and row-level security (Day 43) come in later migrations.
+- `embedding_models`: per profile, the provider, model, dimensions, model version and input format that
+  filled its column
 - `ingest_runs`: when, tenants, chunker, documents seen, added, changed, unchanged and removed, chunks written
   and deleted
 - `answers` (planned): principal, question language, status, retrieved and cited chunk ids, latency, tokens, cost
@@ -204,7 +230,7 @@ Migrations are plain SQL in `migrations/`, applied in order by `python -m knowle
 | Synthetic corpus: 3 tenants, 47 documents, Markdown and PDF, 3 access levels | built, validated in CI |
 | Access levels, roles and `readable_levels` | built |
 | Ingestion: parsing, header/footer removal, chunking, idempotent re-ingest | built, tested on PostgreSQL in CI |
-| Embeddings, pgvector | next |
+| Embeddings: bge-m3 (local) and OpenAI profiles, pgvector columns with HNSW indexes | built |
 | Golden set: 15 of 40 questions, checked against the corpus ([format](golden-set.md)) | in progress |
 | Retrieval evals | planned |
 | Hybrid search, reranker | planned |
