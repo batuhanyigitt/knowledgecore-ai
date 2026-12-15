@@ -4,6 +4,7 @@
     python -m knowledgecore.cli chunks <doc_id>             how one document is chunked (no database)
     python -m knowledgecore.cli db migrate|stats            needs KC_DATABASE_URL or --database-url
     python -m knowledgecore.cli ingest [--tenant T] [--check]
+    python -m knowledgecore.cli golden check|show              the golden questions against the corpus
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from pathlib import Path
 import psycopg
 
 from .corpus import ACCESS_ORDER, CorpusError, DocFormat, DocStatus, load_corpus
+from .evals.golden import GOLDEN_FILE, GoldenError
 from .validate import validate_corpus
 
 DATABASE_ENV = "KC_DATABASE_URL"
@@ -150,6 +152,36 @@ def _ingest(args: argparse.Namespace) -> int:
     return 0
 
 
+def _golden_check(args: argparse.Namespace) -> int:
+    from .evals.golden import ChunkIndex, check_golden, load_golden, summary
+
+    questions = load_golden(args.file)
+    problems = check_golden(questions, ChunkIndex(load_corpus(args.corpus_dir)))
+    if problems:
+        for problem in problems:
+            print(problem)
+        print(f"{len(problems)} problem(s)", file=sys.stderr)
+        return 1
+    print(f"OK: {len(questions)} questions in {args.file}")
+    for name, counts in summary(questions).items():
+        print(f"{name}: " + ", ".join(f"{key} {n}" for key, n in counts.most_common()))
+    return 0
+
+
+def _golden_show(args: argparse.Namespace) -> int:
+    from .evals.golden import ChunkIndex, evidence_chunk_ids, load_golden
+
+    index = ChunkIndex(load_corpus(args.corpus_dir))
+    for question in load_golden(args.file):
+        print(f"{question.id}  {question.tenant}/{question.role}  {question.language}  {question.kind}")
+        print(f"    {question.question}")
+        for chunk_id in evidence_chunk_ids(question, index):
+            print(f"    evidence  {chunk_id}")
+        for chunk_id in evidence_chunk_ids(question, index, hidden=True):
+            print(f"    hidden    {chunk_id}")
+    return 0
+
+
 def _add_corpus_dirs(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--corpus-dir", type=Path, default=Path("corpus"))
     parser.add_argument("--sources-dir", type=Path, default=Path("corpus_src/pdf"))
@@ -193,6 +225,17 @@ def build_parser() -> argparse.ArgumentParser:
     ingest.add_argument("--tenant", action="append", help="only this tenant (repeatable)")
     ingest.add_argument("--check", action="store_true", help="write nothing; fail if ingest would change anything")
     ingest.set_defaults(handler=_ingest)
+
+    golden = commands.add_parser("golden", help="the golden question set")
+    golden_actions = golden.add_subparsers(dest="action", required=True)
+    for name, handler, help_text in (
+        ("check", _golden_check, "check every question against the corpus and count them"),
+        ("show", _golden_show, "list the questions and the chunks that hold their evidence"),
+    ):
+        action = golden_actions.add_parser(name, help=help_text)
+        action.add_argument("--file", type=Path, default=GOLDEN_FILE)
+        _add_corpus_dirs(action)
+        action.set_defaults(handler=handler)
     return parser
 
 
@@ -200,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return int(args.handler(args))
-    except CorpusError as exc:
+    except (CorpusError, GoldenError) as exc:
         print(exc, file=sys.stderr)
         return 1
     except psycopg.errors.UndefinedTable as exc:

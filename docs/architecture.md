@@ -205,7 +205,8 @@ Migrations are plain SQL in `migrations/`, applied in order by `python -m knowle
 | Access levels, roles and `readable_levels` | built |
 | Ingestion: parsing, header/footer removal, chunking, idempotent re-ingest | built, tested on PostgreSQL in CI |
 | Embeddings, pgvector | next |
-| Golden set and retrieval evals | planned |
+| Golden set: 15 of 40 questions, checked against the corpus ([format](golden-set.md)) | in progress |
+| Retrieval evals | planned |
 | Hybrid search, reranker | planned |
 | Grounded answers and validator | planned |
 | Row-level security and leak tests | planned |

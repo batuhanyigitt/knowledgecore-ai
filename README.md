@@ -51,6 +51,7 @@ make ingest             # again: 47 unchanged, 0 chunks written
 make db-stats           # documents and chunks per tenant, duplicate chunks: 0
 make test-db            # the same ingestion tests against PostgreSQL, plus concurrent runs
 python -m knowledgecore.cli chunks oakline-returns-policy   # see how one document is chunked
+make golden            # the golden questions against the corpus
 ```
 
 ## Layout
@@ -59,9 +60,11 @@ python -m knowledgecore.cli chunks oakline-returns-policy   # see how one docume
 corpus/                 the documents, tenants.toml and manifest.toml (source of truth for metadata)
 corpus_src/pdf/         sources the PDFs are built from (make corpus-pdfs)
 docs/                   architecture and corpus design
+evals/golden/           golden questions (JSONL), see docs/golden-set.md
 migrations/             PostgreSQL schema, plain SQL, applied in order
 src/knowledgecore/      corpus model, access levels and roles, validator, PDF builder, migrations, CLI
   ingest/               page cleaning, chunking, the in-memory and PostgreSQL stores, the pipeline
+  evals/                golden set loader and checker
 tests/                  unit tests, checks on the committed corpus, PostgreSQL tests (marked db)
 ```
 
@@ -71,7 +74,8 @@ tests/                  unit tests, checks on the committed corpus, PostgreSQL t
   levels) with a validator in CI
 - [x] **Day 29**: ingestion: PDF and Markdown parsing, header and footer removal, section chunking, metadata,
   fingerprints, idempotent re-ingest (a second run writes nothing; concurrent runs write each document once)
-- [ ] **Day 30 · 35**: golden set v1: 40 questions (answerable, unanswerable, unauthorized by role)
+- [ ] **Day 30 · 35**: golden set v1: 40 questions (answerable, unanswerable, unauthorized by role); the first
+  15 are in [evals/golden/v1.jsonl](evals/golden/v1.jsonl), checked against the corpus in CI
 - [ ] **Day 34**: embedding adapter (API and local), pgvector with HNSW
 - [ ] **Day 35**: retrieval eval: recall@k, MRR, latency, one command
 - [ ] **Day 37**: hybrid search (full-text + vector, reciprocal rank fusion), chunking comparison
