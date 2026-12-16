@@ -108,3 +108,16 @@ def test_an_invalid_corpus_is_refused_before_anything_is_written(make_corpus: Co
 def test_an_unknown_tenant_is_an_error(store: Store) -> None:
     with pytest.raises(IngestError, match="unknown tenant"):
         ingest_corpus(CORPUS, store, sources=SOURCES, tenants=["nope"])
+
+
+def test_http_ingest_cannot_prune_a_missing_document(make_corpus: CorpusFactory) -> None:
+    from knowledgecore.ingest import MemoryStore
+
+    store = MemoryStore()
+    root = make_corpus([doc_entry("acme-a"), doc_entry("acme-b")])
+    ingest_tmp(root, store)
+    make_corpus([doc_entry("acme-a")])
+    (root / "acme/public/acme-b.md").unlink()
+    with pytest.raises(IngestError, match="removal requires an operator"):
+        ingest_corpus(root, store, check_shape=False, allow_removal=False)
+    assert {row.doc_id for row in store.chunk_rows()} == {"acme-a", "acme-b"}

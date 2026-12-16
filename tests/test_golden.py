@@ -28,6 +28,7 @@ def test_the_committed_golden_set_has_no_problems() -> None:
 
 
 def test_it_covers_every_kind_language_tenant_role_and_trap() -> None:
+    assert len(GOLDEN) == 40
     counts = summary(GOLDEN)
     assert set(counts["kind"]) == {"answerable", "unauthorized", "unanswerable"}
     assert set(counts["language"]) == {"en", "de", "pl", "tr"}
@@ -105,3 +106,42 @@ def test_unreadable_lines_are_reported_with_their_line_number(tmp_path: Path) ->
                     '"kind": "answerable", "answer": "x"}\n', encoding="utf-8")
     with pytest.raises(GoldenError, match="unknown field answer"):
         load_golden(path)
+
+
+def test_retrieval_scores_partial_evidence_and_respects_cutoff() -> None:
+    from knowledgecore.evals.retrieval import score
+
+    assert score({"a", "b"}, ["x", "a"]) == (0.5, 0.5)
+    assert score({"a"}, ["b", "c", "d", "e", "f", "a"]) == (0, 0)
+
+
+def test_reciprocal_rank_fusion_rewards_agreement_and_preserves_dense_ties() -> None:
+    from knowledgecore.retrieval import fuse
+
+    assert fuse(["a", "b"], ["c", "b"], 3) == ["b", "a", "c"]
+    assert fuse(["a", "b"], [], 1) == ["a"]
+
+
+def test_cross_encoder_keeps_ties_and_rejects_invalid_scores() -> None:
+    from knowledgecore.rerank import RerankError, order
+
+    assert order(["a", "b", "c"], [-4, 2, 2]) == ["b", "c", "a"]
+    for scores in ([], [float("nan")], [float("inf")]):
+        with pytest.raises(RerankError):
+            order(["a"], scores)
+
+
+def test_leaks_are_counted_before_reranking(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+
+    from knowledgecore.evals import retrieval
+
+    question = next(q for q in GOLDEN if q.id == "kc-006")
+    candidates = ["oakline-faq#p1-c1", "lale-faq#p1-c1", *evidence_chunk_ids(question, INDEX, hidden=True)]
+    monkeypatch.setattr(retrieval, "search", Mock(return_value=candidates))
+    client = Mock()
+    client.embed.return_value.vectors = [[0.1]]
+    encoder = Mock()
+    with pytest.raises(GoldenError, match="kc-006: leaked chunks=2 before reranking"):
+        retrieval.measure(Mock(), [question], INDEX, client, False, encoder)
+    encoder.rank.assert_not_called()

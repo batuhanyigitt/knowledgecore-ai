@@ -128,3 +128,63 @@ def test_cli_status_shows_vectors_dimensions_and_indexes(
     version = EmbeddingStore(store.conn).pgvector_version()
     assert version is not None
     assert f"pgvector {version}" in out.splitlines()
+
+
+def test_search_scopes_candidates_before_ranking(store: PostgresStore) -> None:
+    from knowledgecore.corpus import Role
+    from knowledgecore.retrieval import search
+
+    ingest_corpus(CORPUS, store, sources=SOURCES)
+    embedder = HashEmbedder(BGE)
+    embed_chunks(EmbeddingStore(store.conn), embedder)
+    vector = embedder.vector("returns")
+    for role, ceiling in [(Role.CUSTOMER, 0), (Role.SUPPORT_AGENT, 1), (Role.STAFF, 2)]:
+        expected = store.conn.execute(
+            "SELECT id FROM chunks WHERE tenant_id = 'oakline' AND status = 'active' AND access_rank <= %s",
+            (ceiling,),
+        ).fetchall()
+        assert expected
+        assert set(search(store.conn, "oakline", role, vector, 100)) == {row[0] for row in expected}
+    assert search(store.conn, "unknown", Role.STAFF, vector) == []
+    with pytest.raises(ValueError, match="between"):
+        search(store.conn, "oakline", Role.STAFF, vector, 0)
+
+
+def test_hybrid_search_filters_both_rankings(store: PostgresStore) -> None:
+    from knowledgecore.corpus import Role
+    from knowledgecore.retrieval import search
+
+    ingest_corpus(CORPUS, store, sources=SOURCES)
+    embedder = HashEmbedder(BGE)
+    embed_chunks(EmbeddingStore(store.conn), embedder)
+    vector = embedder.vector("returns")
+    query = "goodwill freight order return shipping payment"
+    ranked = search(store.conn, "oakline", Role.CUSTOMER, vector, 100, query=query)
+    expected = store.conn.execute(
+        "SELECT id FROM chunks WHERE tenant_id = 'oakline' AND status = 'active' AND access_rank = 0"
+    ).fetchall()
+    assert ranked and len(ranked) == len(set(ranked))
+    assert set(ranked) == {row[0] for row in expected}
+    with pytest.raises(ValueError, match="characters"):
+        search(store.conn, "oakline", Role.CUSTOMER, vector, query=" ")
+
+
+def test_metadata_filters_intersect_with_scope(store: PostgresStore) -> None:
+    from knowledgecore.corpus import Role
+    from knowledgecore.retrieval import search
+
+    ingest_corpus(CORPUS, store, sources=SOURCES)
+    embedder = HashEmbedder(BGE)
+    embed_chunks(EmbeddingStore(store.conn), embedder)
+    vector = embedder.vector("orders")
+    for query in (None, "orders payment"):
+        def filtered(doc: str, language: str, query: str | None = query) -> list[str]:
+            return search(store.conn, "oakline", Role.CUSTOMER, vector, query=query, doc_id=doc, language=language)
+
+        hits = filtered("oakline-faq", "en")
+        assert hits and all(item.startswith("oakline-faq#") for item in hits)
+        assert not filtered("oakline-faq", "tr")
+        assert not filtered("lale-faq", "en")
+        assert not filtered("oakline-goodwill-and-refunds", "en")
+        with pytest.raises(ValueError, match="language"):
+            filtered("oakline-faq", "eng")

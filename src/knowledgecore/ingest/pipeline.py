@@ -63,6 +63,7 @@ def ingest_corpus(
     sources: Path | None = None,
     settings: ChunkSettings | None = None,
     check_shape: bool = True,
+    allow_removal: bool = True,
 ) -> IngestReport:
     settings = settings or ChunkSettings()
     corpus = _load(root, sources, check_shape)
@@ -71,6 +72,9 @@ def ingest_corpus(
         store.ensure_tenant(slug, corpus.tenants[slug].name)
         stored = store.fingerprints(slug)
         documents = [doc for doc in corpus.documents if doc.tenant == slug]
+        gone = sorted(set(stored) - {doc.id for doc in documents})
+        if gone and not allow_removal:
+            raise IngestError("document removal requires an operator")
         for doc in documents:
             report.documents_seen += 1
             checksum = file_checksum(corpus.path(doc))
@@ -100,7 +104,6 @@ def ingest_corpus(
                 page_count=len(pages),
             )
             report.count(store.put_document(record, chunk_pages(doc.id, doc.format, pages, settings)))
-        gone = sorted(set(stored) - {doc.id for doc in documents})
         if gone:
             removed, chunks = store.remove_documents(slug, gone)
             report.removed += removed

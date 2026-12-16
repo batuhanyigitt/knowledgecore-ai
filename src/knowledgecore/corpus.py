@@ -18,6 +18,7 @@ from typing import Any
 
 from pypdf import PdfReader
 
+LANGUAGES = ("en", "de", "pl", "tr")
 TENANTS_FILE = "tenants.toml"
 MANIFEST_FILE = "manifest.toml"
 

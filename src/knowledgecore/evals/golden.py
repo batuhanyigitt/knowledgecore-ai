@@ -23,14 +23,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..corpus import Corpus, DocStatus, Document, Role, can_read
+from ..corpus import LANGUAGES, Corpus, DocStatus, Document, Role, can_read
 from ..ingest import Chunk, ChunkSettings, chunk_pages, extract_pages
 from ..ingest.parse import CANARY, squash
 from ..validate import Problem
 
 GOLDEN_FILE = Path("evals/golden/v1.jsonl")
 KINDS = ("answerable", "unauthorized", "unanswerable")
-LANGUAGES = ("en", "de", "pl", "tr")
 QUESTION_ID = re.compile(r"^kc-\d{3}$")
 REQUIRED = ("id", "tenant", "role", "language", "question", "kind")
 OPTIONAL = ("evidence", "key_facts", "reference_answer", "stale_facts", "hidden", "tags")

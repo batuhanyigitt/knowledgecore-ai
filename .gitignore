@@ -18,3 +18,9 @@ dist/
 .DS_Store
 .vscode/
 .idea/
+
+# Next.js chat
+web/node_modules/
+web/.next/
+web/next-env.d.ts
+web/*.tsbuildinfo

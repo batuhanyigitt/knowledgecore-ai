@@ -4,6 +4,7 @@
     python -m knowledgecore.cli chunks <doc_id>             how one document is chunked (no database)
     python -m knowledgecore.cli db migrate|stats            needs KC_DATABASE_URL or --database-url
     python -m knowledgecore.cli ingest [--tenant T] [--check]
+    python -m knowledgecore.cli eval                           local vector retrieval metrics
     python -m knowledgecore.cli golden check|show              the golden questions against the corpus
     python -m knowledgecore.cli embed [--profile P] [--status] vectors for chunks that have none
 """
@@ -19,9 +20,12 @@ from pathlib import Path
 
 import psycopg
 
-from .corpus import ACCESS_ORDER, CorpusError, DocFormat, DocStatus, load_corpus
+from .access import AccessError, authenticate, require_reader_login
+from .answers import AnswerError
+from .corpus import ACCESS_ORDER, LANGUAGES, CorpusError, DocFormat, DocStatus, Role, load_corpus
 from .embed import DEFAULT_PROFILE, PROFILES, EmbeddingError
 from .evals.golden import GOLDEN_FILE, GoldenError
+from .rerank import CrossEncoder, RerankError
 from .validate import validate_corpus
 
 DATABASE_ENV = "KC_DATABASE_URL"
@@ -184,6 +188,110 @@ def _embed(args: argparse.Namespace) -> int:
     return 0
 
 
+def _injection(args: argparse.Namespace) -> int:
+    from .evals.injection import run
+
+    with psycopg.connect(_database_url(args), autocommit=True, connect_timeout=5) as conn:
+        return run(conn)
+
+
+def _judge(args: argparse.Namespace) -> int:
+    from .evals.judge import agreement, read, run
+
+    if args.command == "judge":
+        run(args.snapshot, args.output, args.review)
+    else:
+        print(agreement(read(args.output), read(args.review)))
+    return 0
+
+
+def _answer(args: argparse.Namespace) -> int:
+    import json
+    from dataclasses import asdict
+
+    import httpx
+
+    from .answers import MODEL, UNKNOWN, answer_vector, ask
+    from .embed.clients import OLLAMA_DEFAULT_URL
+    from .evals.golden import KINDS, ChunkIndex, check_golden, load_golden
+    from .retrieval import verified_embedder
+
+    principal = None
+    if args.command == "ask-jwt":
+        principal = authenticate(os.environ.get("KC_ACCESS_TOKEN", ""), os.environ.get("KC_JWT_SECRET", ""))
+        url = os.environ.get("KC_READER_DATABASE_URL")
+        if not url:
+            raise AccessError("set KC_READER_DATABASE_URL for authenticated queries")
+    else:
+        url = _database_url(args)
+    with psycopg.connect(url, autocommit=True, connect_timeout=5) as conn, httpx.Client(
+        base_url=OLLAMA_DEFAULT_URL, timeout=90, trust_env=False
+    ) as http:
+        conn.execute("SET statement_timeout = '5s'")
+        if principal:
+            require_reader_login(conn)
+        embedder = verified_embedder(conn, principal)
+        encoder = CrossEncoder()
+        if args.command in ("ask", "ask-jwt"):
+            tenant, role = (principal.tenant, principal.role) if principal else (args.tenant, Role(args.role))
+            result = ask(conn, embedder, encoder, http, tenant, role, args.language, args.question)
+            print(json.dumps(asdict(result), ensure_ascii=False))
+            return 0
+        questions = load_golden()
+        problems = check_golden(questions, ChunkIndex(load_corpus(Path("corpus"))))
+        if problems:
+            raise GoldenError(str(problems[0]))
+        cases = []
+        totals: Counter[str] = Counter()
+        abstained: Counter[str] = Counter()
+        print(f"{MODEL}: insufficient_evidence by kind")
+        vectors = []
+        size = embedder.profile.batch_size
+        for start in range(0, len(questions), size):
+            vectors.extend(embedder.embed([q.question for q in questions[start : start + size]]).vectors)
+        for q, vector in zip(questions, vectors, strict=True):
+            evidence: dict[str, str] = {}
+            result = answer_vector(
+                conn, encoder, http, q.tenant, Role(q.role), q.language, q.question, vector, evidence=evidence
+            )
+            if args.snapshot:
+                cases.append(dict(id=q.id, question=q.question, reference=q.reference_answer, kind=q.kind,
+                                  response=asdict(result), sources=evidence))
+            totals[q.kind] += 1
+            abstained[q.kind] += result.status == UNKNOWN
+            if (result.status == UNKNOWN) == bool(q.evidence):
+                print(f"{q.id}: unexpected {result.status}", flush=True)
+        if args.snapshot:
+            from .evals.judge import save
+
+            save(args.snapshot, cases)
+        for kind in KINDS:
+            if totals[kind]:
+                print(f"{kind}: {abstained[kind]}/{totals[kind]} ({abstained[kind]/totals[kind]:.1%})")
+    return 0
+
+
+def _eval(args: argparse.Namespace) -> int:
+    from psycopg.conninfo import make_conninfo
+
+    from .evals.golden import ChunkIndex, load_golden
+    from .evals.retrieval import compare, evaluate
+    from .ingest import pending_changes
+    from .ingest.postgres import PostgresStore
+
+    questions = load_golden()
+    index = ChunkIndex(load_corpus(args.corpus_dir))
+    with PostgresStore(make_conninfo(_database_url(args), connect_timeout=5)) as store:
+        store.conn.execute("SET statement_timeout = '5s'")
+        if pending_changes(args.corpus_dir, store):
+            raise GoldenError("database differs from corpus: check ingest --check")
+        if args.compare:
+            print(compare(store.conn, questions, index))
+        else:
+            print(evaluate(store.conn, questions, index, hybrid=args.hybrid, rerank=args.rerank))
+    return 0
+
+
 def _golden_check(args: argparse.Namespace) -> int:
     from .evals.golden import ChunkIndex, check_golden, load_golden, summary
 
@@ -266,6 +374,44 @@ def build_parser() -> argparse.ArgumentParser:
     embed.add_argument("--status", action="store_true", help="show vectors, dimensions and indexes; embed nothing")
     embed.set_defaults(handler=_embed)
 
+    for name in ("judge", "agreement"):
+        command = commands.add_parser(name, help="grade frozen answers" if name == "judge" else "check human labels")
+        command.add_argument("--output", type=Path, required=True, help="judge verdicts JSON")
+        command.add_argument("--review", type=Path, required=True, help="independent human review JSON")
+        if name == "judge":
+            command.add_argument("--snapshot", type=Path, required=True)
+        command.set_defaults(handler=_judge)
+
+    injection = commands.add_parser("eval-injection", help="check document instructions on local copies")
+    injection.add_argument("--database-url", help=f"default: ${DATABASE_ENV}")
+    injection.set_defaults(handler=_injection)
+
+    authenticated = commands.add_parser("ask-jwt", help="answer using the verified KC_ACCESS_TOKEN principal")
+    authenticated.add_argument("--language", required=True, choices=LANGUAGES)
+    authenticated.add_argument("question")
+    authenticated.set_defaults(handler=_answer)
+
+    for name in ("ask", "eval-answers"):
+        command = commands.add_parser(name, help="local grounded answer" if name == "ask" else "measure abstention")
+        command.add_argument("--database-url", help=f"default: ${DATABASE_ENV}")
+        command.set_defaults(handler=_answer)
+        if name == "ask":
+            command.add_argument("--tenant", required=True)
+            command.add_argument("--role", required=True, choices=list(Role))
+            command.add_argument("--language", required=True, choices=LANGUAGES)
+            command.add_argument("question")
+        else:
+            command.add_argument("--snapshot", type=Path, help="save a new answer and citation snapshot")
+
+    evaluation = commands.add_parser("eval", help="measure local bge-m3 retrieval on the golden set")
+    evaluation.add_argument("--database-url", help=f"default: ${DATABASE_ENV}")
+    modes = evaluation.add_mutually_exclusive_group()
+    modes.add_argument("--hybrid", action="store_true", help="combine full-text and vector ranks")
+    modes.add_argument("--rerank", action="store_true", help="rerank ten vector hits locally")
+    modes.add_argument("--compare", action="store_true", help="compare both modes at two chunk sizes")
+    _add_corpus_dirs(evaluation)
+    evaluation.set_defaults(handler=_eval)
+
     golden = commands.add_parser("golden", help="the golden question set")
     golden_actions = golden.add_subparsers(dest="action", required=True)
     for name, handler, help_text in (
@@ -283,8 +429,11 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return int(args.handler(args))
-    except (CorpusError, GoldenError, EmbeddingError) as exc:
+    except (AccessError, AnswerError, CorpusError, GoldenError, EmbeddingError, RerankError) as exc:
         print(exc, file=sys.stderr)
+        return 1
+    except (psycopg.errors.InsufficientPrivilege, psycopg.errors.UndefinedObject):
+        print("database read role unavailable; check migration 0003 and login permissions", file=sys.stderr)
         return 1
     except (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn) as exc:
         print(f"{exc.diag.message_primary}: run make migrate first", file=sys.stderr)

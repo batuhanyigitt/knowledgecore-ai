@@ -49,31 +49,32 @@ flowchart LR
 |---|---|---|---|
 | `corpus` | Load the manifest, access levels and roles, validate the corpus, build PDFs | read the database | built |
 | `ingest` | Parse, chunk, checksum, upsert documents and chunks | decide access (it copies it from the manifest) | built |
-| `retrieval` | Vector, full-text and hybrid search, reranking, metadata filters | filter by tenant or role in Python | planned |
-| `answer` | Prompt, structured output, citation validator | call any tool that writes | planned |
-| `api` | Auth, principal from the token, `/ingest`, `/ask` (SSE) | take tenant or role from the request body | planned |
-| `mcp` | Read-only MCP tools `search_knowledge`, `get_document` | accept a tenant as a tool argument | planned |
-| `evals` | Golden set, retrieval metrics, judge, leak and injection tests | run against live models in CI | planned |
+| `retrieval` | Vector, full-text and hybrid search, reranking, metadata filters | filter by tenant or role in Python | vector, hybrid, metadata filters and reranking built, RLS requires 0003 |
+| `answer` | Prompt, structured output, citation validator | call any tool that writes | local CLI built |
+| `api` | Auth, principal from the token, `/ingest`, `/ask` (SSE) | take tenant or role from the request body | built |
+| `mcp` | Read-only MCP tools `search_knowledge`, `get_document` | accept a tenant as a tool argument | built |
+| `evals` | Golden set, retrieval metrics, judge, leak and injection tests | run against live models in CI | golden set, retrieval metrics, local judge and injection checks built |
 
 ## Access control in the database
 
 Filtering by tenant in application code works until one query forgets it. KnowledgeCore enforces access with
 PostgreSQL row-level security, so a forgotten filter returns nothing instead of another store's data.
 
-```sql
--- sketch; the policy comes with the access-control migration (Day 43)
-ALTER TABLE chunks ENABLE ROW LEVEL SECURITY;
-ALTER TABLE chunks FORCE ROW LEVEL SECURITY;
+[Migration 0003](../migrations/0003_access.sql) creates the cluster-wide NOLOGIN group
+`kc_reader` and forces RLS on chunks and documents. The migration account needs permission to
+create roles and switch to this group. Provision a separate restricted login with membership in
+`kc_reader` for `KC_READER_DATABASE_URL`. Keep `KC_DATABASE_URL` for maintenance and offline evaluation.
+The group reads active chunks and embedding metadata only. Ingestion uses the maintenance account.
 
-CREATE POLICY principal_can_read ON chunks FOR SELECT
-USING (
-    tenant_id = current_setting('app.tenant_id', true)
-    AND access_rank <= current_setting('app.clearance_rank', true)::int
-);
-```
+`ask-jwt` verifies `KC_ACCESS_TOKEN` using HS256 and a random server-only `KC_JWT_SECRET` of at
+least 32 bytes. Required claims are issuer `iss=knowledgecore`, audience `aud=knowledgecore-api`,
+nonempty `sub`, integer `iat` and `exp` in epoch seconds, `tenant` and `role`. Never pass secrets
+as CLI arguments. Only the trusted application can hold database credentials. The database trusts
+the application to set the verified principal, so direct SQL access is outside this boundary.
 
-- Each request opens a transaction and sets `app.tenant_id` and `app.clearance_rank` with `SET LOCAL`, so the
-  values die with the transaction and cannot leak to the next request on a pooled connection.
+- Each scoped read uses an idle connection and a fresh transaction. `SET LOCAL ROLE kc_reader`
+  and transaction-local `set_config` calls bind `app.tenant_id` and `app.clearance_rank`.
+  No model request runs inside this transaction.
 - If the settings are missing, `current_setting(..., true)` returns NULL and the policy matches **no rows**:
   the failure mode is an empty result, never everything.
 - The application connects as a role that does not own the tables and has no `BYPASSRLS`.
@@ -108,6 +109,13 @@ The model returns structured output, never free text:
   does not support an answer, or when validation fails twice.
 - Retrieved text goes into the prompt as quoted data with its source id. The assistant has no tools that write,
   so an instruction hidden in a document has nothing to act on; injection tests measure what it still changes.
+
+The local answer path uses ten scoped vector candidates and the Day 38 mMARCO cross-encoder.
+Only the top three passages with positive raw scores are eligible for generation. Zero is a
+conservative heuristic, not a calibrated probability. The retriever alone still defaults to vector search.
+Ollama runs qwen3:1.7b locally. The service constructs answer text exclusively from validated claims.
+It checks source membership, not semantic entailment. Transport failures surface as errors, while
+invalid structured output gets one retry before abstention.
 
 ## Ingestion
 
@@ -172,11 +180,66 @@ Most documents are in English; some are in Polish, German or Turkish, and questi
   and `simple` for Polish, which has no built-in configuration.
 - Recall@5 is reported per question language, so a gap in one language cannot hide in the average.
 
+## HTTP API
+
+Both POST routes require an Authorization header with a Bearer JWT. Tenant and role come only
+from its verified claims. The server rejects extra JSON fields. See the access setup above.
+Only a restricted reader connection serves questions. The maintenance login is used for ingestion.
+
+- `POST /ask` accepts `{"question":"How long do I have to return an item?","language":"en","stream":false}`.
+  The trimmed question must contain 1–2000 characters. Languages are en, de, pl and tr.
+  JSON uses the answer schema above. Set stream to true or request `text/event-stream` for SSE.
+  The first event is `status`, then zero or more validated `claim` events, then `done` with the full
+  answer. An `error` event replaces done on failure after streaming starts. The model finishes
+  before any claim is released. No unvalidated model tokens are streamed.
+- `POST /ingest` accepts `{}` from staff only. It synchronizes the caller's tenant from the
+  server-side manifest in one transaction. File paths and uploads are not accepted. A missing
+  document that would require pruning aborts the transaction. Responses include added, changed,
+  unchanged, chunks_written and embedding_required. If true, the operator must refresh the
+  embedding index before querying affected content. The HTTP handler never runs migrations.
+- Errors use `code`, `message` and `retryable`. Invalid tokens return 401, insufficient role 403,
+  conflicting corpus 409, invalid body 422 and unavailable dependencies 503.
+- The process-local LRU holds up to 64 generated answers. Each request repeats token verification,
+  retrieval under RLS and reranking. Keys include the principal scope, question, language and ordered
+  source IDs and text. Restart the process when replacing the generation model. HTTP responses use
+  no-store. No secrets or private questions are included in application error logs.
+
+## Local chat
+
+The Next.js server accepts same-origin demo requests on loopback only. It maps the selected store
+and role to a pre-signed synthetic principal and forwards just the question, language and stream
+options to FastAPI. With `include_sources: true`, the final answer includes a `sources` map containing
+only the text of cited chunks, taken from the same access-checked passages used for generation.
+The default API response is unchanged. The local launcher removes the ingest URL, sets an ephemeral
+signing key and switches the database session to kc_reader before the login check. This local
+demonstration is not an authentication mechanism for deployment.
+
 ## Integration with CommerceFlow
 
 The `oakline` tenant is the CommerceFlow demo store. CommerceFlow calls KnowledgeCore as
 `oakline` / `support_agent` to ground its support-reply drafts in policy text, and its drafts stay drafts:
 neither system sends anything to a customer.
+
+CommerceFlow sends fixed English policy questions to POST `/ask` with `include_sources=true`.
+Ticket text stays in CommerceFlow. The worker checks an exact approved line in the cited public
+Oakline returns or shipping policy, adds a localized contact instruction, and stores the chunk ID
+as `policy_source`. Support-only material and generated prose stay out of the draft.
+
+Local comparison on 2026-12-16 used CommerceFlow's `tickets_v1.jsonl`, keyword triage and
+in-memory ticket store twice, first without enrichment and then with KnowledgeCore.
+A transport adapter sent requests through FastAPI TestClient with real PostgreSQL and Ollama.
+This measures coverage, not customer satisfaction or network performance.
+
+| Metric | Baseline | With KnowledgeCore |
+|---|---:|---:|
+| Drafts with policy references | 0/30 | 8/30 |
+| Correct references on eligible non-suspicious returns and delays | 0/8 | 8/8 |
+| Correct categories | 18/30 | 18/30 |
+| Draft warnings | 0 | 0 |
+
+Cases 01 and 03 in each of TR, EN, PL and DE gained shipping and return guidance respectively.
+The other 22 drafts retained the original workflow. A policy edit requires reviewing the approved
+line in CommerceFlow before guidance resumes.
 
 ## Threats and how each is tested
 
@@ -216,7 +279,7 @@ Migrations are plain SQL in `migrations/`, applied in order by `python -m knowle
 - `chunks`: id, tenant, doc id, access rank, status, language, page, ordinal, heading, text, content hash.
   `(tenant_id, doc_id, access_rank, status)` references the document, so the copies cannot drift.
   One vector column per embedding profile (`embedding_bge_m3`, `embedding_openai_3_small`), each with an HNSW
-  index; `tsvector` (Day 37) and row-level security (Day 43) come in later migrations.
+  index. Full-text vectors are computed at query time for this small corpus. Migration 0003 adds RLS.
 - `embedding_models`: per profile, the provider, model, dimensions, model version and input format that
   filled its column
 - `ingest_runs`: when, tenants, chunker, documents seen, added, changed, unchanged and removed, chunks written
@@ -233,8 +296,38 @@ Migrations are plain SQL in `migrations/`, applied in order by `python -m knowle
 | Embeddings: bge-m3 (local) and OpenAI profiles, pgvector columns with HNSW indexes | built |
 | Golden set: 15 of 40 questions, checked against the corpus ([format](golden-set.md)) | in progress |
 | Retrieval evals | planned |
-| Hybrid search, reranker | planned |
-| Grounded answers and validator | planned |
-| Row-level security and leak tests | planned |
-| API, chat UI, MCP server | planned |
-| Tracing, latency and cost | planned |
+| Hybrid search, reranker | hybrid and optional local mMARCO reranking built |
+| Grounded answers and validator | local CLI and abstention evaluation built |
+| Row-level security and leak tests | verified locally across nine tenant and role combinations |
+| API, chat UI, MCP server | HTTP API, local Next.js demo and stdio MCP server built |
+| Tracing, latency and cost | Local OpenTelemetry spans for /ask |
+
+## Ask measurements
+
+Set `KC_TRACE=1` before starting the API to emit OpenTelemetry JSON lines to stderr.
+Run `python -m knowledgecore.telemetry < traces.jsonl` on a captured stream.
+Match the response X-Request-ID to request_id, then use trace_id to inspect embed,
+retrieve_rerank and generate. An SSE error marks the request failed even after HTTP 200.
+
+Local baseline, 2026-12-16. FastAPI TestClient sent the first 20 answerable questions in
+`evals/golden/v1.jsonl` in order with their specified tenant, role and language, twice each
+in succession. The answer cache started empty per run. Timings cover ASGI processing through
+response completion, excluding external client network time. Nearest-rank percentiles use
+successful requests including abstentions. The local run overlapped automated tests.
+
+| Dependencies | Answer cache | Requests | p50 ms | p95 ms | API USD per response |
+|---|---|---:|---:|---:|---:|
+| PostgreSQL, bge-m3, mMARCO, qwen3:1.7b | miss | 20 | 4719.062 | 11810.534 | 0 |
+| Same local stack | hit | 20 | 2326.948 | 3470.399 | 0 |
+| Mock database, retrieval and generation | miss | 20 | 4.383 | 4.794 | 0 |
+| Same mocks | hit | 20 | 0.735 | 0.861 | 0 |
+
+Local API fees exclude power and hardware. Cache hits still check source access and rerank.
+All 40 local requests completed, with 11 distinct questions answered and 9 declined for
+insufficient evidence. Mock responses are fixed and measure framework overhead only.
+
+Proposed rolling 30-day goals for valid requests are 99% completion without service errors
+and p95 under 10 seconds. The small miss sample exceeded the latency goal. Repeat under
+isolated load before extrapolating. For slow responses compare stage durations by trace ID.
+For failures check PostgreSQL readiness and model availability with `docker compose ps`,
+`make embed-status` and `ollama list`. Track abstentions separately from service errors.
