@@ -7,34 +7,34 @@ const stores = {
   oakline: {
     name: "Oakline Home",
     questions: [
-      "Satın aldığım ürünü kaç gün içinde iade edebilirim?",
-      "Polonya’da BLIK ile ödeme yapabilir miyim?",
-      "Oakline OD-C45 sandalye garantisi kaç yıl?",
+      "How many days do I have to return something I bought?",
+      "Can I pay with BLIK in Poland?",
+      "How long is the warranty on the Oakline OD-C45 chair?",
     ],
   },
   bergwerk: {
     name: "Bergwerk Outdoor",
     questions: [
-      "Satın aldığım ürünü kaç gün içinde iade edebilirim?",
-      "Bergwerk Outdoor hangi ödeme yöntemlerini kabul ediyor?",
-      "TrailPeak 2 çadırının garantisi kaç yıl?",
+      "How long do I have to return an item?",
+      "Which payment methods does Bergwerk Outdoor accept?",
+      "How long is the warranty on the TrailPeak 2 tent?",
     ],
   },
   lale: {
     name: "Lale Bebek",
     questions: [
-      "Bir ürünü kaç gün içinde iade edebilirim?",
-      "Lale Bebek’te iade kargo kodu nedir?",
-      "Gözcü BM-5 bebek telsizi garantisi ne kadar?",
+      "How long do I have to return an item?",
+      "What is the return shipping code for Lale Bebek?",
+      "How long is the warranty on the Gözcü BM-5 baby monitor?",
     ],
   },
 };
 const roles = {
-  customer: "Müşteri",
-  support_agent: "Destek ekibi",
-  staff: "Personel",
+  customer: "Customer",
+  support_agent: "Support team",
+  staff: "Staff",
 };
-const labels = { tr: "Türkçe", en: "English", de: "Deutsch", pl: "Polski" };
+const labels = { en: "English", tr: "Türkçe", de: "Deutsch", pl: "Polski" };
 const paths = {
   add: "M12 5v14M5 12h14",
   send: "M12 20V4m-7 7 7-7 7 7",
@@ -102,7 +102,7 @@ function SourcePanel({ source, close }: { source: Source; close: () => void }) {
   return (
     <dialog
       ref={ref}
-      aria-label="Kaynak metni"
+      aria-label="Source text"
       onCancel={close}
       onClick={(e) => {
         if (e.target === ref.current) close();
@@ -111,16 +111,16 @@ function SourcePanel({ source, close }: { source: Source; close: () => void }) {
       <article>
         <header>
           <Icon name="book" />
-          Kaynak metni
-          <button autoFocus aria-label="Kapat" onClick={close}>
+          Source text
+          <button autoFocus aria-label="Close" onClick={close}>
             <Icon name="close" />
           </button>
         </header>
         <div className="sourceText">
-          <small>ORİJİNAL BELGE</small>
+          <small>ORIGINAL DOCUMENT</small>
           <h2>{doc.replaceAll("-", " ")}</h2>
           <code>
-            {location?.replace(/^p(\d+)-c(\d+)$/, "Sayfa $1 · Parça $2")}
+            {location?.replace(/^p(\d+)-c(\d+)$/, "Page $1 · Passage $2")}
           </code>
           <section>
             {source.text
@@ -173,7 +173,7 @@ function Picker({
 export default function Page() {
   const [store, setStore] = useState<keyof typeof stores>("oakline");
   const [role, setRole] = useState<keyof typeof roles>("customer");
-  const [language, setLanguage] = useState("tr");
+  const [language, setLanguage] = useState("en");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
   const [source, setSource] = useState<Source | null>(null);
@@ -241,8 +241,8 @@ export default function Page() {
         claims: [],
         error:
           error instanceof Error && error.message === "expired"
-            ? "Demo oturumu sona erdi."
-            : "Yanıt alınamadı. Bağlantıyı kontrol edip tekrar deneyin.",
+            ? "Your demo session has expired."
+            : "Couldn’t get an answer. Check your connection and try again.",
       }));
     } finally {
       if (active.current === controller) active.current = null;
@@ -260,7 +260,7 @@ export default function Page() {
       {open && (
         <button
           className="veil"
-          aria-label="Menüyü kapat"
+          aria-label="Close menu"
           onClick={() => setOpen(false)}
         />
       )}
@@ -270,7 +270,7 @@ export default function Page() {
           KnowledgeCore
           <button
             className="mobile"
-            aria-label="Menüyü kapat"
+            aria-label="Close menu"
             onClick={() => setOpen(false)}
           >
             <Icon name="close" />
@@ -278,13 +278,13 @@ export default function Page() {
         </div>
         <button className="new" onClick={reset}>
           <Icon name="add" />
-          Yeni sohbet
+          New chat
         </button>
         <div className="config">
-          <small>MAĞAZA</small>
+          <small>STORE</small>
           <Picker
             icon="store"
-            name="Mağaza"
+            name="Store"
             options={publicDemo ? { oakline: stores.oakline.name } : Object.fromEntries(
               Object.entries(stores).map(([key, v]) => [key, v.name]),
             )}
@@ -294,10 +294,10 @@ export default function Page() {
               setStore(s as keyof typeof stores);
             }}
           />
-          <small>ERİŞİM ROLÜ</small>
+          <small>ACCESS ROLE</small>
           <Picker
             icon="user"
-            name="Erişim rolü"
+            name="Access role"
             options={publicDemo ? { customer: roles.customer } : roles}
             value={role}
             change={(s) => {
@@ -306,10 +306,10 @@ export default function Page() {
             }}
           />
         </div>
-        <nav aria-label="Bu sohbetteki sorular">
-          <small>BU SOHBETTE</small>
+        <nav aria-label="Questions in this chat">
+          <small>IN THIS CHAT</small>
           {empty ? (
-            <p>Sorduğunuz sorular burada görünecek.</p>
+            <p>Your questions will appear here.</p>
           ) : (
             turns.map((t) => (
               <button
@@ -327,21 +327,21 @@ export default function Page() {
         </nav>
         <div className="local">
           <i />
-          {publicDemo ? "Herkese açık demo" : "Yerel demo"} <span>v0.1</span>
+          {publicDemo ? "Public demo" : "Local demo"} <span>v0.1</span>
         </div>
       </aside>
       <main inert={open}>
         <header>
           <button
             className="desktop"
-            aria-label="Yan paneli aç veya kapat"
+            aria-label="Toggle sidebar"
             onClick={() => setCollapsed((v) => !v)}
           >
             <Icon name="panel" />
           </button>
           <button
             className="mobile"
-            aria-label="Menüyü aç"
+            aria-label="Open menu"
             onClick={() => {
               setOpen(true);
               requestAnimationFrame(() =>
@@ -357,7 +357,7 @@ export default function Page() {
           <b>/</b>
           <span>{roles[role]}</span>
           <Picker
-            name="Yanıt dili"
+            name="Answer language"
             icon="globe"
             options={labels}
             value={language}
@@ -370,14 +370,13 @@ export default function Page() {
               <div className="emblem">
                 <Mark />
               </div>
-              <h1>Ne öğrenmek istersiniz?</h1>
+              <h1>What would you like to know?</h1>
               <p>
-                {stores[store].name} belgelerinden kaynaklarıyla birlikte yanıt
-                alın.
+                Get answers with citations from {stores[store].name} documents.
               </p>
             </section>
           ) : (
-            <div className="feed" role="log" aria-label="Sohbet">
+            <div className="feed" role="log" aria-label="Chat">
               <div className="width">
                 {turns.map((t) => {
                   const ids = [
@@ -398,7 +397,7 @@ export default function Page() {
                               className="cite"
                               key={key}
                               disabled={!t.reply?.sources[key]}
-                              aria-label={"Kaynak " + (ids.indexOf(key) + 1)}
+                              aria-label={"Source " + (ids.indexOf(key) + 1)}
                               onClick={() =>
                                 setSource({ key, text: t.reply!.sources[key] })
                               }
@@ -411,11 +410,11 @@ export default function Page() {
                       {t.state === "pending" && (
                         <p className="status">
                           <i />
-                          Belgeler inceleniyor…
+                          Checking documents…
                         </p>
                       )}
                       {t.state === "stopped" && (
-                        <p className="status">Yanıt durduruldu.</p>
+                        <p className="status">Response stopped.</p>
                       )}
                       {t.state === "error" && (
                         <div role="alert" className="failure">
@@ -424,14 +423,14 @@ export default function Page() {
                             disabled={busy}
                             onClick={() => submit(t.question)}
                           >
-                            Tekrar dene
+                            Try again
                           </button>
                         </div>
                       )}
                       {t.reply?.status === "insufficient_evidence" && (
                         <div className="missing">
-                          <strong>Yeterli kanıt yok</strong>Bu soruyu yanıtlamak
-                          için erişebildiğim belgelerde yeterli bilgi bulamadım.
+                          <strong>Not enough evidence</strong>I couldn’t find enough
+                          information in the available documents to answer this question.
                         </div>
                       )}
                       {t.reply &&
@@ -466,8 +465,8 @@ export default function Page() {
               <textarea
                 ref={field}
                 rows={2}
-                placeholder="Bir soru sorun…"
-                aria-label="Sorunuz"
+                placeholder="Ask a question…"
+                aria-label="Your question"
                 maxLength={2000}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
@@ -484,9 +483,9 @@ export default function Page() {
               />
               <div className="actions">
                 <Icon name="book" />
-                <span>Mağaza belgeleri</span>
+                <span>Store documents</span>
                 <button
-                  aria-label={busy ? "Yanıtı durdur" : "Gönder"}
+                  aria-label={busy ? "Stop response" : "Send"}
                   disabled={!busy && !draft.trim()}
                 >
                   <Icon name={busy ? "stop" : "send"} />
@@ -494,7 +493,7 @@ export default function Page() {
               </div>
             </form>
             {empty && (
-              <section className="suggestions" aria-label="Örnek sorular">
+              <section className="suggestions" aria-label="Suggested questions">
                 {stores[store].questions.map((q, i) => (
                   <button key={q} onClick={() => submit(q)}>
                     <span>
@@ -510,7 +509,7 @@ export default function Page() {
             )}
           </div>
         </div>
-        <footer>Yanıtları doğrulamak için kaynakları inceleyin.</footer>
+        <footer>Check the sources to verify answers.</footer>
       </main>
       {source && <SourcePanel source={source} close={() => setSource(null)} />}
     </div>
